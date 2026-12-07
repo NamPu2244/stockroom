@@ -1,8 +1,11 @@
 import { useRef } from "react";
 import Icon from "./Icon.jsx";
+import { useImageUrl } from "./PhotoField.jsx";
 import { locale, statusLabels, statusOf, tones } from "./inventory.js";
 
 function ProductIcon({ product }) {
+  const url = useImageUrl(product.photoId);
+  if (url) return <img className="product-icon product-photo" src={url} alt="" loading="lazy" />;
   const tone = tones.includes(product.tone) ? product.tone : "violet";
   return <Icon name={product.icon || "box"} className={`product-icon tone-${tone}`} />;
 }
@@ -18,7 +21,8 @@ function Empty({ name, title, hint, children }) {
   );
 }
 
-export function Overview({ products, onFilter }) {
+export function Overview({ products, banner, onEditBanner, onFilter }) {
+  const photo = useImageUrl(banner.photoId);
   const stats = [
     { id: "all", tone: "violet", icon: "box", label: "สินค้าทั้งหมด", count: products.length },
     { id: "low", tone: "amber", icon: "alert", label: "ใกล้หมด", count: products.filter((product) => statusOf(product) === "low").length },
@@ -27,19 +31,24 @@ export function Overview({ products, onFilter }) {
 
   return (
     <>
-      <section className="hero" id="hero" aria-labelledby="hero-title">
+      <section className={`hero${photo ? " hero-with-photo" : ""}`} id="hero" aria-labelledby="hero-title">
+        <button className="button secondary hero-edit" type="button" onClick={onEditBanner}>
+          <Icon name="edit" />แก้ไขแบนเนอร์
+        </button>
         <div className="hero-copy">
-          <h1 id="hero-title">ภาพรวมสต็อก</h1>
-          <p>เช็กของในร้านและดูว่าต้องซื้ออะไรเพิ่ม</p>
+          <h1 id="hero-title">{banner.title}</h1>
+          {banner.description && <p>{banner.description}</p>}
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="art-orbit" />
-          <div className="art-spark art-spark-top">✦</div>
-          <div className="art-spark art-spark-bottom">✧</div>
-          <div className="parcel parcel-yellow"><i /><b /><em /></div>
-          <div className="parcel parcel-purple"><i /><b /><em /></div>
-          <div className="parcel parcel-light"><i /><b /><em /></div>
-        </div>
+        {photo ? <img className="hero-photo" src={photo} alt="" /> : (
+          <div className="hero-art" aria-hidden="true">
+            <div className="art-orbit" />
+            <div className="art-spark art-spark-top">✦</div>
+            <div className="art-spark art-spark-bottom">✧</div>
+            <div className="parcel parcel-yellow"><i /><b /><em /></div>
+            <div className="parcel parcel-purple"><i /><b /><em /></div>
+            <div className="parcel parcel-light"><i /><b /><em /></div>
+          </div>
+        )}
       </section>
 
       <section className="stats" id="stats" aria-label="สรุปสถานะสินค้า">

@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon.jsx";
-import { ConfirmDialog, ProductDialog, ReceiveDialog } from "./Dialogs.jsx";
+import { BannerDialog, ConfirmDialog, ProductDialog, ReceiveDialog } from "./Dialogs.jsx";
 import { InventoryPanel, Overview, ShoppingPanel } from "./InventoryViews.jsx";
 import { locale, readProducts, receiveProduct, saveProduct, shoppingProducts, storageKey, updateProducts } from "./inventory.js";
+import { bannerStorageKey, defaultBanner, readBanner, updateBanner } from "./banner.js";
+import { discardImage, saveWithImage } from "./images.js";
 
 const pages = {
   overview: { label: "ภาพรวม", icon: "dashboard" },
@@ -20,6 +22,14 @@ function loadInventory(previous = []) {
     return { products: readProducts(), hasError: false };
   } catch {
     return { products: previous, hasError: true };
+  }
+}
+
+function loadBanner(previous = defaultBanner) {
+  try {
+    return readBanner();
+  } catch {
+    return previous;
   }
 }
 
@@ -50,6 +60,8 @@ function Sidebar({ page, needed }) {
 
 export default function App() {
   const [{ products, hasError }, setInventory] = useState(loadInventory);
+  const [banner, setBanner] = useState(loadBanner);
+  const [editingBanner, setEditingBanner] = useState(false);
   const [page, setPage] = useState(currentPage);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -77,6 +89,7 @@ export default function App() {
       if (event.key === null || event.key === storageKey) {
         setInventory((previous) => loadInventory(previous.products));
       }
+      if (event.key === null || event.key === bannerStorageKey) setBanner(loadBanner);
     }
 
     window.addEventListener("hashchange", onHashChange);
@@ -125,8 +138,26 @@ export default function App() {
     setEditing({ product });
   }
 
-  function handleSave(id, values) {
-    changeStock((latest) => saveProduct(latest, id, values));
+  async function handleBannerSave(values, draft) {
+    await saveWithImage(draft, (photoId) => {
+      const { current, next } = updateBanner(values, photoId);
+      setBanner(next);
+      return current.photoId;
+    });
+    setEditingBanner(false);
+    announce("บันทึกแบนเนอร์แล้ว");
+  }
+
+  async function handleSave(id, values, draft) {
+    await saveWithImage(draft, (photoId) => {
+      let previousId;
+      changeStock((latest) => {
+        previousId = latest.find((product) => product.id === id)?.photoId;
+        const nextValues = photoId === undefined ? values : { ...values, photoId };
+        return saveProduct(latest, id, nextValues);
+      });
+      return previousId;
+    });
     if (id) pendingFocus.current = { id };
     setEditing(null);
     announce(id ? "บันทึกการแก้ไขแล้ว" : "เพิ่มสินค้าแล้ว");
@@ -141,14 +172,20 @@ export default function App() {
 
   function handleDelete() {
     const product = confirmation.product;
+    const shouldRemove = (item) => product ? item.id === product.id : item.sample;
+    let removed;
     try {
-      changeStock((latest) => latest.filter((item) => product ? item.id !== product.id : !item.sample));
+      changeStock((latest) => {
+        removed = latest.filter(shouldRemove);
+        return latest.filter((item) => !shouldRemove(item));
+      });
     } catch {
       setConfirmation(null);
       if (product) setDeleteError("ลบสินค้าไม่ได้ โปรดลองอีกครั้ง");
       else announce("นำข้อมูลตัวอย่างออกไม่ได้ โปรดลองอีกครั้ง");
       return;
     }
+    for (const item of removed) void discardImage(item.photoId);
     pendingFocus.current = {};
     setConfirmation(null);
     setEditing(null);
@@ -171,7 +208,7 @@ export default function App() {
             <div className="notice" role="alert">เปิดข้อมูลสต็อกไม่ได้ โปรดตรวจสอบว่าเบราว์เซอร์อนุญาตให้เว็บไซต์บันทึกข้อมูล</div>
           )}
           {overview ? (
-            <Overview products={products} onFilter={showFilteredInventory} />
+            <Overview products={products} banner={banner} onEditBanner={() => setEditingBanner(true)} onFilter={showFilteredInventory} />
           ) : (
             <section className="page-heading">
               <h1>{pages[page].label}</h1>
@@ -199,6 +236,9 @@ export default function App() {
         </main>
       </div>
 
+      {editingBanner && (
+        <BannerDialog banner={banner} onDismiss={() => setEditingBanner(false)} onSave={handleBannerSave} />
+      )}
       {editing && (
         <ProductDialog product={editing.product} deleteError={deleteError}
           onDismiss={() => setEditing(null)} onSave={handleSave} onDelete={(product) => setConfirmation({ product })} />

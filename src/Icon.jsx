@@ -6,6 +6,7 @@ const icons = {
   basket: <><path d="M3 10h18l-2 9a2 2 0 0 1-2 1.5H7A2 2 0 0 1 5 19l-2-9Zm4 0 4-7m6 7-4-7M10 14v3m4-3v3M2 10h20"/></>,
   plus: <><path d="M12 5v14M5 12h14"/></>,
   search: <><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.3 4.3"/></>,
+  image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></>,
   chevron: <><path d="m6 9 6 6 6-6"/></>,
   "chevron-right": <><path d="m9 6 6 6-6 6"/></>,
   alert: <><path d="M10.3 4.5a2 2 0 0 1 3.4 0l7.9 13.8a1.8 1.8 0 0 1-1.5 2.7H3.9a1.8 1.8 0 0 1-1.5-2.7L10.3 4.5ZM12 9v4m0 3.7v.1"/></>,

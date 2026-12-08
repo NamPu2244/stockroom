@@ -32,9 +32,9 @@ export function Overview({ products, banner, onEditBanner, onFilter }) {
   return (
     <>
       <section className={`hero${photo ? " hero-with-photo" : ""}`} id="hero" aria-labelledby="hero-title">
-        <button className="button secondary hero-edit" type="button" onClick={onEditBanner}>
-          <Icon name="edit" />แก้ไขแบนเนอร์
-        </button>
+        {onEditBanner && (
+          <button className="button secondary hero-edit" type="button" onClick={onEditBanner}><Icon name="edit" />แก้ไขแบนเนอร์</button>
+        )}
         <div className="hero-copy">
           <h1 id="hero-title">{banner.title}</h1>
           {banner.description && <p>{banner.description}</p>}
@@ -109,7 +109,7 @@ export function InventoryPanel({ products, search, filter, onSearch, onFilter, o
           <thead>
             <tr>
               <th scope="col">สินค้า</th><th scope="col">คงเหลือ</th><th scope="col">ขั้นต่ำ</th>
-              <th scope="col">สถานะ</th><th scope="col"><span className="sr-only">แก้ไข</span></th>
+              <th scope="col">สถานะ</th>{onEdit && <th scope="col" className="action-column"><span className="sr-only">แก้ไข</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -129,11 +129,13 @@ export function InventoryPanel({ products, search, filter, onSearch, onFilter, o
                   <td><span className="qty"><strong>{locale.format(product.quantity)}</strong><small>{product.unit}</small></span></td>
                   <td className="minimum">{locale.format(product.minimum)}</td>
                   <td><span className={`status-pill status-${status}`}>{statusLabels[status]}</span></td>
-                  <td className="row-action">
-                    <button className="icon-button" data-item-id={product.id} aria-label={`แก้ไข ${product.name}`} type="button" onClick={() => onEdit(product)}>
-                      <Icon name="edit" />
-                    </button>
-                  </td>
+                  {onEdit && (
+                    <td className="row-action">
+                      <button className="icon-button" data-item-id={product.id} aria-label={`แก้ไข ${product.name}`} type="button" onClick={() => onEdit(product)}>
+                        <Icon name="edit" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -148,7 +150,7 @@ export function InventoryPanel({ products, search, filter, onSearch, onFilter, o
         </div>
       ) : products.length === 0 ? (
         <Empty name="box" title="ยังไม่มีสินค้า" hint="เพิ่มสินค้าชิ้นแรกเพื่อเริ่มจัดการสต็อก">
-          <button className="button primary" type="button" onClick={onAdd}><Icon name="plus" /> เพิ่มสินค้า</button>
+          {onAdd && <button className="button primary" type="button" onClick={onAdd}><Icon name="plus" /> เพิ่มสินค้า</button>}
         </Empty>
       ) : (
         <Empty name="search" title="ไม่พบสินค้าที่ตรงกัน" hint="ลองเปลี่ยนคำค้นหาหรือตัวกรอง">
@@ -185,7 +187,7 @@ export function ShoppingPanel({ needed, hasProducts, preview, onReceive }) {
               </span>
             </div>
             <span className="shop-amount"><strong>+{locale.format(product.minimum - product.quantity)}</strong><span>{product.unit}</span></span>
-            {!preview && (
+            {!preview && onReceive && (
               <button className="button secondary receive" type="button" data-item-id={product.id}
                 aria-label={`รับเข้า ${product.name}`} onClick={() => onReceive(product)}>รับเข้า</button>
             )}

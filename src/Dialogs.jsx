@@ -38,9 +38,7 @@ function DialogHeading({ titleId, title, description, onDismiss, saving = false 
 }
 
 function saveErrorMessage(failure, fallback) {
-  return failure.name === "QuotaExceededError"
-    ? "พื้นที่เก็บข้อมูลในเบราว์เซอร์ไม่พอ ลองใช้รูปที่เล็กลงหรือนำรูปที่ไม่ใช้ออก"
-    : fallback;
+  return failure.code ? failure.message : fallback;
 }
 
 export function BannerDialog({ banner, onDismiss, onSave }) {
@@ -97,7 +95,7 @@ export function BannerDialog({ banner, onDismiss, onSave }) {
   );
 }
 
-export function ProductDialog({ product, deleteError, onDismiss, onSave, onDelete }) {
+export function ProductDialog({ product, onDismiss, onSave, onDelete }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const photo = usePhotoEditor(product?.photoId, 720);
@@ -130,9 +128,7 @@ export function ProductDialog({ product, deleteError, onDismiss, onSave, onDelet
         quantity: quantity.valueAsNumber, minimum: minimum.valueAsNumber,
       }, photo.draft);
     } catch (failure) {
-      setError(failure.message === "missing"
-        ? "ไม่พบสินค้านี้ในสต็อกแล้ว โปรดปิดหน้าต่างแล้วเปิดรายการอีกครั้ง"
-        : saveErrorMessage(failure, "บันทึกสินค้าไม่ได้ ตรวจสอบว่าเบราว์เซอร์อนุญาตให้เว็บไซต์บันทึกข้อมูลแล้วลองอีกครั้ง"));
+      setError(saveErrorMessage(failure, "บันทึกสินค้าไม่ได้ โปรดลองอีกครั้ง"));
       setSaving(false);
     }
   }
@@ -167,7 +163,7 @@ export function ProductDialog({ product, deleteError, onDismiss, onSave, onDelet
           <p className="field-help full" id="threshold-help">เมื่อคงเหลือต่ำกว่าขั้นต่ำ สินค้าจะเข้าไปอยู่ในรายการควรซื้อ</p>
           <PhotoField label="รูปสินค้า" variant="product" editor={photo} saving={saving} />
         </div>
-        {(error || deleteError) && <p className="form-error" role="alert">{error || deleteError}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <footer className="dialog-footer">
           {product && <button type="button" className="text-button danger" disabled={saving} onClick={() => onDelete(product)}>ลบสินค้า</button>}
           <button type="button" className="button secondary close-dialog" disabled={saving} onClick={onDismiss}>ยกเลิก</button>
@@ -180,58 +176,93 @@ export function ProductDialog({ product, deleteError, onDismiss, onSave, onDelet
   );
 }
 
-export function ReceiveDialog({ product, onDismiss, onReceive }) {
+function ActionDialog({ id, title, description, label, danger = false, onDismiss, action, children }) {
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    const amount = event.currentTarget.elements.received.valueAsNumber;
-    if (!isQuantity(amount) || amount === 0) return;
+    if (saving) return;
+    const values = new FormData(event.currentTarget);
+    setError("");
+    setSaving(true);
     try {
-      onReceive(product.id, amount);
+      await action(values);
     } catch (failure) {
-      const message = failure.message === "missing" ? "ไม่พบสินค้านี้ในสต็อกแล้ว"
-        : failure.message === "quantity" ? "จำนวนรวมเกินที่ระบบรองรับ" : "บันทึกการรับเข้าไม่ได้ โปรดลองอีกครั้ง";
-      setError(message);
+      setError(saveErrorMessage(failure, "บันทึกไม่ได้ โปรดลองอีกครั้ง"));
+      setSaving(false);
     }
   }
 
   return (
-    <Modal titleId="receive-title" onDismiss={onDismiss}>
+    <Modal titleId={id} onDismiss={onDismiss} saving={saving}>
       <form onSubmit={submit}>
-        <DialogHeading titleId="receive-title" title="รับสินค้าเข้า"
-          description={`${product.name} · เหลือ ${locale.format(product.quantity)} ${product.unit}`} onDismiss={onDismiss} />
-        <div className="form-grid">
-          <label className="full">
-            จำนวนที่รับเข้า
-            <input name="received" type="number" inputMode="numeric" min={1} max={maxQuantity - product.quantity} step={1}
-              required defaultValue={Math.max(1, product.minimum - product.quantity)} data-initial-focus />
-          </label>
-        </div>
+        <DialogHeading titleId={id} title={title} description={description} onDismiss={onDismiss} saving={saving} />
+        <div className="form-grid">{children}</div>
         {error && <p className="form-error" role="alert">{error}</p>}
         <footer className="dialog-footer">
-          <button type="button" className="button secondary close-dialog" onClick={onDismiss}>ยกเลิก</button>
-          <button type="submit" className="button primary">บันทึกการรับเข้า</button>
+          <button type="button" className="button secondary close-dialog" onClick={onDismiss} disabled={saving}
+            data-initial-focus={danger ? true : undefined}>ยกเลิก</button>
+          <button type="submit" className={`button ${danger ? "danger-fill" : "primary"}`} disabled={saving}>
+            {saving ? "กำลังบันทึก…" : label}
+          </button>
         </footer>
       </form>
     </Modal>
   );
 }
 
+export function ReceiveDialog({ product, onDismiss, onReceive }) {
+  return (
+    <ActionDialog id="receive-title" title="รับสินค้าเข้า" description={`${product.name} · เหลือ ${locale.format(product.quantity)} ${product.unit}`}
+      label="บันทึกการรับเข้า" onDismiss={onDismiss} action={(values) => onReceive(product.id, Number(values.get("received")))}>
+      <label className="full">
+        จำนวนที่รับเข้า
+        <input name="received" type="number" inputMode="numeric" min={1} max={maxQuantity - product.quantity} step={1}
+          required defaultValue={Math.max(1, product.minimum - product.quantity)} data-initial-focus />
+      </label>
+    </ActionDialog>
+  );
+}
+
 export function ConfirmDialog({ product, onDismiss, onConfirm }) {
   return (
-    <Modal titleId="confirm-title" onDismiss={onDismiss}>
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        onConfirm();
-      }}>
-        <DialogHeading titleId="confirm-title" title={product ? "ลบสินค้า" : "นำข้อมูลตัวอย่างออก"}
-          description={product ? `ยืนยันการลบ “${product.name}” ออกจากสต็อก` : "ลบรายการตัวอย่างทั้งหมดที่ยังไม่ได้แก้ไข"} onDismiss={onDismiss} />
-        <footer className="dialog-footer">
-          <button type="button" className="button secondary close-dialog" onClick={onDismiss} data-initial-focus>ยกเลิก</button>
-          <button type="submit" className="button danger-fill">ยืนยันการลบ</button>
-        </footer>
-      </form>
-    </Modal>
+    <ActionDialog id="confirm-title" title="ลบสินค้า" description={`ยืนยันการลบ “${product.name}” ออกจากสต็อก`}
+      label="ยืนยันการลบ" danger onDismiss={onDismiss} action={onConfirm} />
+  );
+}
+
+export function LoginDialog({ onDismiss, onLogin }) {
+  return (
+    <ActionDialog id="login-title" title="จัดการสต็อก" description="กรอกรหัสผู้ดูแลเพื่อแก้ไขข้อมูลสต็อกกลาง"
+      label="เข้าสู่โหมดจัดการ" onDismiss={onDismiss} action={(values) => onLogin(values.get("password"))}>
+      <label className="full">
+        รหัสผู้ดูแล
+        <input name="password" type="password" autoComplete="current-password" maxLength={256} required data-initial-focus />
+      </label>
+    </ActionDialog>
+  );
+}
+
+export function ImportDialog({ legacy, onDismiss, onImport }) {
+  const [progress, setProgress] = useState(null);
+  const count = locale.format(legacy.products.length);
+
+  async function start() {
+    setProgress(0);
+    try {
+      await onImport(setProgress);
+    } catch (error) {
+      setProgress(null);
+      throw error;
+    }
+  }
+
+  return (
+    <ActionDialog id="import-title" title="นำข้อมูลเดิมขึ้นระบบกลาง"
+      description={`นำเข้าสินค้า ${count} รายการพร้อมรูป${legacy.customBanner ? " และแบนเนอร์" : ""} จากเบราว์เซอร์นี้ ผู้ที่เปิดลิงก์จะเห็นข้อมูลที่นำเข้า`}
+      label="นำเข้าข้อมูล" onDismiss={onDismiss} action={start}>
+      {progress !== null && <p className="field-help full" role="status">เตรียมสินค้าแล้ว {locale.format(progress)} จาก {count} รายการ</p>}
+    </ActionDialog>
   );
 }

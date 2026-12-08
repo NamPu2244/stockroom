@@ -1,28 +1,19 @@
 import { useEffect, useId, useState } from "react";
 import Icon from "./Icon.jsx";
-import { imageAccept, maxImageMB, prepareImage, readImage } from "./images.js";
+import { imageAccept, maxImageMB, prepareImage } from "./images.js";
+import { photoUrl } from "./shared.js";
 
 export function useImageUrl(image) {
   const [preview, setPreview] = useState(null);
 
   useEffect(() => {
-    if (!image) return;
-    let active = true;
-    let url;
-    const load = typeof image === "string" ? readImage(image) : Promise.resolve(image);
-    load.then((blob) => {
-      if (!active || !blob) return;
-      url = URL.createObjectURL(blob);
-      setPreview({ image, url });
-    }).catch(() => {
-      if (active) setPreview(null);
-    });
-    return () => {
-      active = false;
-      if (url) URL.revokeObjectURL(url);
-    };
+    if (!(image instanceof Blob)) return;
+    const url = URL.createObjectURL(image);
+    setPreview({ image, url });
+    return () => URL.revokeObjectURL(url);
   }, [image]);
 
+  if (typeof image === "string") return photoUrl(image);
   return preview?.image === image ? preview?.url : null;
 }
 

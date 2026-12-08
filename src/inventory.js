@@ -47,12 +47,6 @@ export function shoppingProducts(products) {
   );
 }
 
-export function updateProducts(change) {
-  const next = change(readProducts());
-  localStorage.setItem(storageKey, JSON.stringify(next));
-  return next;
-}
-
 export function saveProduct(products, id, values) {
   if (!id) {
     return [{ id: crypto.randomUUID(), ...values, tone: tones[products.length % tones.length] }, ...products];

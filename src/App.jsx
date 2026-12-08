@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon.jsx";
-import { BannerDialog, ConfirmDialog, ProductDialog, ReceiveDialog } from "./Dialogs.jsx";
+import { BannerDialog, ConfirmDialog, ImportDialog, LoginDialog, ProductDialog, ReceiveDialog } from "./Dialogs.jsx";
 import { InventoryPanel, Overview, ShoppingPanel } from "./InventoryViews.jsx";
-import { locale, readProducts, receiveProduct, saveProduct, shoppingProducts, storageKey, updateProducts } from "./inventory.js";
-import { bannerStorageKey, defaultBanner, readBanner, updateBanner } from "./banner.js";
-import { discardImage, saveWithImage } from "./images.js";
+import { locale, shoppingProducts } from "./inventory.js";
+import { encodePhoto, importLegacy, legacyInventory } from "./shared.js";
+import useSharedStock from "./useSharedStock.js";
 
 const pages = {
   overview: { label: "ภาพรวม", icon: "dashboard" },
-  inventory: { label: "รายการสินค้า", icon: "box", description: "ค้นหา แก้ไขจำนวนคงเหลือ และตั้งขั้นต่ำของสินค้าแต่ละรายการ" },
+  inventory: { label: "รายการสินค้า", icon: "box", description: "ค้นหาและดูจำนวนคงเหลือกับขั้นต่ำของสินค้าแต่ละรายการ" },
   shopping: { label: "รายการควรซื้อ", icon: "basket", description: "สินค้าที่เหลือต่ำกว่าขั้นต่ำ พร้อมจำนวนที่ต้องเติมให้ถึงเกณฑ์" },
 };
 
@@ -17,23 +17,7 @@ function currentPage() {
   return Object.hasOwn(pages, hash) ? hash : "overview";
 }
 
-function loadInventory(previous = []) {
-  try {
-    return { products: readProducts(), hasError: false };
-  } catch {
-    return { products: previous, hasError: true };
-  }
-}
-
-function loadBanner(previous = defaultBanner) {
-  try {
-    return readBanner();
-  } catch {
-    return previous;
-  }
-}
-
-function Sidebar({ page, needed }) {
+function Sidebar({ page, needed, available }) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -43,7 +27,7 @@ function Sidebar({ page, needed }) {
       <nav className="nav" aria-label="เมนูหลัก">
         {Object.entries(pages).map(([id, view]) => (
           <a key={id} href={`#${id}`} aria-current={id === page ? "page" : undefined}
-            aria-label={id === "shopping" ? `${view.label} ${locale.format(needed)} รายการ` : undefined}>
+            aria-label={id === "shopping" && available ? `${view.label} ${locale.format(needed)} รายการ` : undefined}>
             <Icon name={view.icon} />
             <span>{view.label}</span>
             {id === "shopping" && needed > 0 && <span className="nav-count">{locale.format(needed)}</span>}
@@ -52,30 +36,28 @@ function Sidebar({ page, needed }) {
       </nav>
       <div className="sidebar-foot">
         <span className="storage-dot" />
-        <span>บันทึกบนเบราว์เซอร์นี้</span>
+        <span>{available ? "ข้อมูลสต็อกกลาง" : "รอข้อมูลสต็อก"}</span>
       </div>
     </aside>
   );
 }
 
 export default function App() {
-  const [{ products, hasError }, setInventory] = useState(loadInventory);
-  const [banner, setBanner] = useState(loadBanner);
-  const [editingBanner, setEditingBanner] = useState(false);
+  const { stock, error, refresh, apply, write, session } = useSharedStock();
+  const [legacy] = useState(legacyInventory);
   const [page, setPage] = useState(currentPage);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
-  const [editing, setEditing] = useState(null);
-  const [receiving, setReceiving] = useState(null);
+  const [dialog, setDialog] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
-  const [deleteError, setDeleteError] = useState("");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
   const main = useRef(null);
   const addButton = useRef(null);
   const pendingFocus = useRef(null);
-  const needed = shoppingProducts(products);
+  const needed = stock ? shoppingProducts(stock.products) : [];
   const overview = page === "overview";
+  const canEdit = stock?.canEdit;
 
   useEffect(() => {
     function onHashChange() {
@@ -85,26 +67,12 @@ export default function App() {
       window.scrollTo(0, 0);
     }
 
-    function onStorage(event) {
-      if (event.key === null || event.key === storageKey) {
-        setInventory((previous) => loadInventory(previous.products));
-      }
-      if (event.key === null || event.key === bannerStorageKey) setBanner(loadBanner);
-    }
-
     window.addEventListener("hashchange", onHashChange);
-    window.addEventListener("storage", onStorage);
     return () => {
       window.removeEventListener("hashchange", onHashChange);
-      window.removeEventListener("storage", onStorage);
       window.clearTimeout(toastTimer.current);
     };
   }, []);
-
-  useEffect(() => {
-    document.body.classList.toggle("storage-error", hasError);
-    return () => document.body.classList.remove("storage-error");
-  }, [hasError]);
 
   useLayoutEffect(() => {
     const focus = pendingFocus.current;
@@ -122,9 +90,8 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(""), 3400);
   }
 
-  function changeStock(change) {
-    const next = updateProducts(change);
-    setInventory({ products: next, hasError: false });
+  function open(kind, product = null) {
+    setDialog({ kind, product, banner: stock?.banner, revision: stock?.revision });
   }
 
   function showFilteredInventory(status) {
@@ -133,122 +100,123 @@ export default function App() {
     window.location.hash = "inventory";
   }
 
-  function openProduct(product = null) {
-    setDeleteError("");
-    setEditing({ product });
-  }
-
-  async function handleBannerSave(values, draft) {
-    await saveWithImage(draft, (photoId) => {
-      const { current, next } = updateBanner(values, photoId);
-      setBanner(next);
-      return current.photoId;
-    });
-    setEditingBanner(false);
-    announce("บันทึกแบนเนอร์แล้ว");
-  }
-
-  async function handleSave(id, values, draft) {
-    await saveWithImage(draft, (photoId) => {
-      let previousId;
-      changeStock((latest) => {
-        previousId = latest.find((product) => product.id === id)?.photoId;
-        const nextValues = photoId === undefined ? values : { ...values, photoId };
-        return saveProduct(latest, id, nextValues);
-      });
-      return previousId;
-    });
+  async function saveProduct(id, product, draft) {
+    await write({ action: "save-product", id, product, photo: await encodePhoto(draft), revision: dialog.revision });
     if (id) pendingFocus.current = { id };
-    setEditing(null);
+    setDialog(null);
     announce(id ? "บันทึกการแก้ไขแล้ว" : "เพิ่มสินค้าแล้ว");
   }
 
-  function handleReceive(id, amount) {
-    changeStock((latest) => receiveProduct(latest, id, amount));
+  async function saveBanner(banner, draft) {
+    await write({ action: "save-banner", banner, photo: await encodePhoto(draft), revision: dialog.revision });
+    setDialog(null);
+    announce("บันทึกแบนเนอร์แล้ว");
+  }
+
+  async function receive(id, amount) {
+    await write({ action: "receive", id, amount, revision: dialog.revision });
     pendingFocus.current = { id };
-    setReceiving(null);
+    setDialog(null);
     announce("บันทึกการรับสินค้าเข้าแล้ว");
   }
 
-  function handleDelete() {
-    const product = confirmation.product;
-    const shouldRemove = (item) => product ? item.id === product.id : item.sample;
-    let removed;
-    try {
-      changeStock((latest) => {
-        removed = latest.filter(shouldRemove);
-        return latest.filter((item) => !shouldRemove(item));
-      });
-    } catch {
-      setConfirmation(null);
-      if (product) setDeleteError("ลบสินค้าไม่ได้ โปรดลองอีกครั้ง");
-      else announce("นำข้อมูลตัวอย่างออกไม่ได้ โปรดลองอีกครั้ง");
-      return;
-    }
-    for (const item of removed) void discardImage(item.photoId);
+  async function deleteProduct() {
+    await write({ action: "delete-product", id: confirmation.id, revision: dialog.revision });
     pendingFocus.current = {};
     setConfirmation(null);
-    setEditing(null);
-    announce(product ? "ลบสินค้าแล้ว" : "นำข้อมูลตัวอย่างออกแล้ว");
+    setDialog(null);
+    announce("ลบสินค้าแล้ว");
   }
+
+  async function login(password) {
+    await session("login", password);
+    setDialog(null);
+    pendingFocus.current = {};
+  }
+
+  async function logout() {
+    try {
+      await session("logout");
+    } catch (failure) {
+      announce(failure.message);
+    }
+  }
+
+  async function migrate(onProgress) {
+    apply(await importLegacy(legacy, onProgress));
+    setDialog(null);
+    announce("นำข้อมูลขึ้นระบบกลางแล้ว");
+  }
+
+  const close = () => setDialog(null);
 
   return (
     <>
       <a className="skip-link" href="#main">ข้ามไปยังเนื้อหา</a>
-      <Sidebar page={page} needed={needed.length} />
+      <Sidebar page={page} needed={needed.length} available={Boolean(stock && !error)} />
 
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb"><span>ร้านของฉัน</span><Icon name="chevron-right" /><strong>{pages[page].label}</strong></div>
-          <button className="button primary" type="button" ref={addButton} onClick={() => openProduct()}><Icon name="plus" />เพิ่มสินค้า</button>
+          {stock && (
+            <div className="topbar-actions">
+              {canEdit ? (
+                <>
+                  <button className="button secondary" type="button" onClick={logout}>ออกจากโหมดจัดการ</button>
+                  <button className="button primary" type="button" ref={addButton} onClick={() => open("product")}><Icon name="plus" />เพิ่มสินค้า</button>
+                </>
+              ) : stock.editorEnabled && <button className="button secondary" type="button" onClick={() => open("login")}>จัดการสต็อก</button>}
+            </div>
+          )}
         </header>
 
         <main id="main" tabIndex={-1} ref={main}>
-          {hasError && (
-            <div className="notice" role="alert">เปิดข้อมูลสต็อกไม่ได้ โปรดตรวจสอบว่าเบราว์เซอร์อนุญาตให้เว็บไซต์บันทึกข้อมูล</div>
-          )}
-          {overview ? (
-            <Overview products={products} banner={banner} onEditBanner={() => setEditingBanner(true)} onFilter={showFilteredInventory} />
-          ) : (
-            <section className="page-heading">
-              <h1>{pages[page].label}</h1>
-              <p>{pages[page].description}</p>
-            </section>
-          )}
-
-          {products.some((product) => product.sample) && (
-            <div className="sample-strip">
-              <Icon name="info" /><span>มีข้อมูลตัวอย่างในสต็อก</span>
-              <button className="text-button" type="button" onClick={() => setConfirmation({ product: null })}>นำข้อมูลตัวอย่างออก</button>
+          {error && (
+            <div className="notice" role="alert">
+              <span>{error}{stock ? " กำลังแสดงข้อมูลล่าสุดที่โหลดได้" : ""}</span>
+              <button className="text-button" type="button" onClick={refresh}>ลองอีกครั้ง</button>
             </div>
           )}
-
-          <div className={`content-grid${overview ? "" : " full-view"}`} id="overview-content">
-            {page !== "shopping" && (
-              <InventoryPanel products={products} search={search} filter={filter} onSearch={setSearch} onFilter={setFilter}
-                onAdd={() => openProduct()} onEdit={openProduct} />
-            )}
-            {page !== "inventory" && (
-              <ShoppingPanel needed={needed} hasProducts={products.length > 0} preview={overview} onReceive={setReceiving} />
-            )}
-          </div>
-          <div className="mobile-storage"><span className="storage-dot" /><span>บันทึกบนเบราว์เซอร์นี้</span></div>
+          {!stock && !error && <p className="sync-status" role="status">กำลังโหลดสต็อกกลาง…</p>}
+          {stock && (
+            <>
+              {overview ? (
+                <Overview products={stock.products} banner={stock.banner} onEditBanner={canEdit ? () => open("banner") : undefined}
+                  onFilter={showFilteredInventory} />
+              ) : (
+                <section className="page-heading">
+                  <h1>{pages[page].label}</h1>
+                  <p>{pages[page].description}</p>
+                </section>
+              )}
+              {canEdit && stock.revision === 0 && legacy && (
+                <div className="sample-strip">
+                  <Icon name="info" /><span>พบข้อมูลสต็อกเดิมในเบราว์เซอร์นี้</span>
+                  <button className="text-button" type="button" onClick={() => open("import")}>นำข้อมูลเดิมขึ้นระบบกลาง</button>
+                </div>
+              )}
+              <div className={`content-grid${overview ? "" : " full-view"}`} id="overview-content">
+                {page !== "shopping" && (
+                  <InventoryPanel products={stock.products} search={search} filter={filter} onSearch={setSearch} onFilter={setFilter}
+                    onAdd={canEdit ? () => open("product") : undefined} onEdit={canEdit ? (product) => open("product", product) : undefined} />
+                )}
+                {page !== "inventory" && (
+                  <ShoppingPanel needed={needed} hasProducts={stock.products.length > 0} preview={overview}
+                    onReceive={canEdit ? (product) => open("receive", product) : undefined} />
+                )}
+              </div>
+              <div className="mobile-storage"><span className="storage-dot" /><span>ข้อมูลสต็อกกลาง</span></div>
+            </>
+          )}
         </main>
       </div>
 
-      {editingBanner && (
-        <BannerDialog banner={banner} onDismiss={() => setEditingBanner(false)} onSave={handleBannerSave} />
-      )}
-      {editing && (
-        <ProductDialog product={editing.product} deleteError={deleteError}
-          onDismiss={() => setEditing(null)} onSave={handleSave} onDelete={(product) => setConfirmation({ product })} />
-      )}
-      {receiving && (
-        <ReceiveDialog product={receiving} onDismiss={() => setReceiving(null)} onReceive={handleReceive} />
-      )}
-      {confirmation && (
-        <ConfirmDialog product={confirmation.product} onDismiss={() => setConfirmation(null)} onConfirm={handleDelete} />
-      )}
+      {dialog?.kind === "login" && <LoginDialog onDismiss={close} onLogin={login} />}
+      {dialog?.kind === "import" && <ImportDialog legacy={legacy} onDismiss={close} onImport={migrate} />}
+      {dialog?.kind === "banner" && <BannerDialog banner={dialog.banner} onDismiss={close} onSave={saveBanner} />}
+      {dialog?.kind === "product" && <ProductDialog product={dialog.product} onDismiss={close} onSave={saveProduct} onDelete={setConfirmation} />}
+      {dialog?.kind === "receive" && <ReceiveDialog product={dialog.product} onDismiss={close} onReceive={receive} />}
+      {confirmation && <ConfirmDialog product={confirmation} onDismiss={() => setConfirmation(null)} onConfirm={deleteProduct} />}
       <div className={`toast${toast ? " visible" : ""}`} role="status" aria-live="polite">{toast}</div>
     </>
   );

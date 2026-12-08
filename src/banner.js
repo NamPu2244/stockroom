@@ -14,11 +14,3 @@ export function readBanner() {
   if (typeof banner?.title !== "string" || typeof banner.description !== "string") throw new Error("invalid-banner");
   return { ...banner, photoId: typeof banner.photoId === "string" ? banner.photoId : null };
 }
-
-export function updateBanner(values, photoId) {
-  const current = readBanner();
-  const next = { ...current, ...values };
-  if (photoId !== undefined) next.photoId = photoId;
-  localStorage.setItem(bannerStorageKey, JSON.stringify(next));
-  return { current, next };
-}

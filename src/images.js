@@ -37,34 +37,6 @@ export function readImage(id) {
   return withImages("readonly", (images) => images.get(id));
 }
 
-export async function discardImage(id) {
-  if (!id) return;
-  try {
-    await withImages("readwrite", (images) => images.delete(id));
-  } catch {
-    // A cleanup failure must not undo a successful inventory update.
-  }
-}
-
-// An undefined draft leaves the current reference alone. Null explicitly removes it.
-export async function saveWithImage(draft, saveRecord) {
-  if (draft === undefined) {
-    saveRecord(undefined);
-    return;
-  }
-
-  const id = draft ? crypto.randomUUID() : null;
-  if (id) await withImages("readwrite", (images) => images.add(draft, id));
-
-  try {
-    const oldId = saveRecord(id);
-    if (oldId !== id) await discardImage(oldId);
-  } catch (error) {
-    await discardImage(id);
-    throw error;
-  }
-}
-
 export async function prepareImage(file, maxEdge) {
   const supported = imageTypes.includes(file.type) || (!file.type && /\.(jpe?g|png|webp)$/i.test(file.name));
   if (!supported) throw new Error("เลือกไฟล์รูป JPG, PNG หรือ WebP");
